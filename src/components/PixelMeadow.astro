@@ -1,0 +1,235 @@
+---
+// Pixel-art meadow footer animation — drifting clouds, swaying flowers and
+// little square critters, tinted with the site's main color (#6161ff)
+---
+
+<div class="pixel-meadow" aria-hidden="true">
+  <canvas id="pixel-meadow-canvas"></canvas>
+</div>
+
+<style>
+  .pixel-meadow {
+    width: 100%;
+    overflow: hidden;
+    margin-top: 2.5rem;
+  }
+
+  #pixel-meadow-canvas {
+    display: block;
+    image-rendering: pixelated;
+  }
+</style>
+
+<script>
+  const canvas = document.getElementById("pixel-meadow-canvas") as HTMLCanvasElement | null;
+
+  if (canvas) {
+    const ctx = canvas.getContext("2d")!;
+
+    // ─── Config ──────────────────────────────────────────────────────────────
+    const PX = 4; // css px per art pixel
+    const ROWS = 28; // art height in pixels
+    const FPS = 12;
+
+    const hex = (h: string) => {
+      const n = parseInt(h.slice(1), 16);
+      return ((0xff << 24) | ((n & 0xff) << 16) | (n & 0xff00) | (n >> 16)) >>> 0;
+    };
+
+    const C = {
+      haze: hex("#f5f5ff"),
+      cloud: hex("#e8e8fc"),
+      hillBack: hex("#ececfd"),
+      hillMid: hex("#dcdcfa"),
+      ground: hex("#c9c9f6"),
+      groundDeep: hex("#b7b7f0"),
+      speckle: hex("#a5a5e9"),
+      stem: hex("#9393e0"),
+      eye: hex("#1f1f3a"),
+      shadow: hex("#a0a0e6"),
+    };
+    const PETALS = ["#ffffff", "#f87171", "#fbbf24", "#6161ff", "#f9a8d4", "#10b981"].map(hex);
+    const CENTER = hex("#fbbf24");
+    const CRITTERS = ["#f87171", "#6161ff", "#fbbf24", "#f472b6"].map(hex);
+
+    // ─── Noise helpers ───────────────────────────────────────────────────────
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
+    const bayer = (x: number, y: number) => BAYER[(y & 3) * 4 + (x & 3)];
+    const hash = (n: number) => {
+      const s = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const smooth = (a: number, b: number, f: number) => a + (b - a) * f * f * (3 - 2 * f);
+    const noise1 = (x: number) => {
+      const i = Math.floor(x);
+      return smooth(hash(i), hash(i + 1), x - i);
+    };
+    const noise2 = (x: number, y: number) => {
+      const i = Math.floor(x);
+      const j = Math.floor(y);
+      const fx = x - i;
+      const h = (a: number, b: number) => hash(a + b * 57);
+      return smooth(smooth(h(i, j), h(i + 1, j), fx), smooth(h(i, j + 1), h(i + 1, j + 1), fx), y - j);
+    };
+
+    // ─── Scene state ─────────────────────────────────────────────────────────
+    type Flower = { x: number; y: number; stem: number; color: number; dot: boolean; phase: number };
+    type Critter = { x: number; y: number; dir: number; speed: number; color: number; phase: number };
+
+    let cols = 0;
+    let base = new Uint32Array(0);
+    let groundTop: number[] = [];
+    let flowers: Flower[] = [];
+    let critters: Critter[] = [];
+    let image: ImageData;
+    let buf: Uint32Array;
+
+    function build() {
+      cols = Math.ceil(canvas!.parentElement!.clientWidth / PX);
+      canvas!.width = cols;
+      canvas!.height = ROWS;
+      canvas!.style.width = cols * PX + "px";
+      canvas!.style.height = ROWS * PX + "px";
+
+      image = ctx.createImageData(cols, ROWS);
+      buf = new Uint32Array(image.data.buffer);
+      base = new Uint32Array(cols * ROWS);
+      groundTop = [];
+
+      for (let x = 0; x < cols; x++) {
+        const back = 7 + noise1(x * 0.05) * 6;
+        const mid = 12 + noise1(x * 0.09 + 50) * 3;
+        const ground = Math.round(16 + noise1(x * 0.15 + 100) * 1.5);
+        groundTop.push(ground);
+
+        for (let y = 0; y < ROWS; y++) {
+          const d = bayer(x, y) * 2 - 1;
+          let c = 0;
+          if (y >= ground) {
+            const depth = (y - ground) / (ROWS - ground);
+            c = depth > bayer(x, y) + 0.35 ? C.groundDeep : C.ground;
+            if (hash(x * 13.1 + y * 7.7) < 0.06) c = C.speckle;
+          } else if (y + d >= mid) c = C.hillMid;
+          else if (y + d >= back) c = C.hillBack;
+          else if (y / back > bayer(x, y) + 0.6) c = C.haze;
+          base[y * cols + x] = c;
+        }
+      }
+
+      flowers = [];
+      const count = Math.floor(cols * 0.35);
+      for (let i = 0; i < count; i++) {
+        const x = Math.floor(hash(i * 3.3) * cols);
+        const y = groundTop[x] + 2 + Math.floor(hash(i * 5.7) * (ROWS - groundTop[x] - 3));
+        flowers.push({
+          x,
+          y,
+          stem: 1 + Math.floor(hash(i * 9.1) * 3),
+          color: PETALS[Math.floor(hash(i * 2.9) * PETALS.length)],
+          dot: hash(i * 4.4) < 0.4,
+          phase: hash(i * 6.2) * Math.PI * 2,
+        });
+      }
+      flowers.sort((a, b) => a.y - b.y);
+
+      critters = CRITTERS.map((color, i) => ({
+        x: ((i + 0.5) / CRITTERS.length) * cols,
+        y: ROWS - 2 - (i % 2) * 3,
+        dir: i % 2 ? -1 : 1,
+        speed: 0.25 + hash(i * 8.8) * 0.3,
+        color,
+        phase: i * 1.7,
+      }));
+    }
+
+    const put = (x: number, y: number, c: number) => {
+      if (x >= 0 && x < cols && y >= 0 && y < ROWS) buf[y * cols + x] = c;
+    };
+
+    // ─── Draw ────────────────────────────────────────────────────────────────
+    let frame = 0;
+
+    function render() {
+      const t = frame / FPS;
+      buf.set(base);
+
+      // drifting clouds
+      for (let y = 0; y < 9; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          if (buf[i] !== 0 && buf[i] !== C.haze) continue;
+          const n = noise2((x + t * 1.2) * 0.07, y * 0.3) - y * 0.035;
+          if (n > 0.55 + bayer(x, y) * 0.25) buf[i] = C.cloud;
+        }
+      }
+
+      // flowers
+      for (const f of flowers) {
+        for (let k = 0; k < f.stem; k++) put(f.x, f.y - k, C.stem);
+        const s = Math.sin(t * 1.6 + f.phase);
+        const hx = f.x + (f.stem > 1 ? (s > 0.6 ? 1 : s < -0.6 ? -1 : 0) : 0);
+        const hy = f.y - f.stem;
+        if (f.dot) {
+          put(hx, hy, f.color);
+        } else {
+          put(hx - 1, hy, f.color);
+          put(hx + 1, hy, f.color);
+          put(hx, hy - 1, f.color);
+          put(hx, hy + 1, f.color);
+          put(hx, hy, f.color === PETALS[0] ? CENTER : f.color);
+        }
+      }
+
+      // critters
+      critters.forEach((c, i) => {
+        const moving = noise1(t * 0.4 + i * 10) > 0.35;
+        if (moving) c.x += c.dir * c.speed;
+        if (c.x > cols + 6) c.x = -6;
+        if (c.x < -6) c.x = cols + 6;
+
+        const hop = moving ? Math.round(Math.abs(Math.sin(t * 7 + c.phase)) * 1.5) : 0;
+        const x0 = Math.round(c.x);
+        const top = c.y - 4 - hop;
+
+        for (let dx = 0; dx < 5; dx++) put(x0 + dx, c.y + 1, C.shadow);
+        for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) put(x0 + dx, top + dy, c.color);
+
+        const blink = (frame + i * 37) % 70 < 2;
+        if (!blink) {
+          const s = c.dir > 0 ? 1 : 0;
+          put(x0 + 1 + s, top + 1, C.eye);
+          put(x0 + 3 + s, top + 1, C.eye);
+        }
+      });
+
+      ctx.putImageData(image, 0, 0);
+    }
+
+    // ─── Loop ────────────────────────────────────────────────────────────────
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let visible = true;
+    let last = 0;
+
+    function loop(ts: number) {
+      if (visible && ts - last >= 1000 / FPS) {
+        last = ts;
+        frame++;
+        render();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    build();
+    render();
+
+    window.addEventListener("resize", () => {
+      build();
+      render();
+    });
+
+    if (!reduceMotion) {
+      new IntersectionObserver(([entry]) => (visible = entry.isIntersecting)).observe(canvas);
+      requestAnimationFrame(loop);
+    }
+  }
+</script>
