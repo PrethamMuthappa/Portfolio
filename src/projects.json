@@ -6,9 +6,21 @@
 		"repository": "PrethamMuthappa/SIEM-Honeypot-Home-Lab"
 	},
 
+		{
+		"name": "Storiswap",
+		"description": "Built and deployed a Letterboxd-style platform for movies and series with Letterboxd/IMDb imports, ratings, reviews, lists, watchlists, and series tracking and more.",
+		"repository": "https://www.storiswap.watch/"
+	},
+
+	{
+		"name": "RootBeer",
+		"description": "A native macOS app for managing Homebrew packages. Browse installed formulae and casks, upgrade them, and uninstall them along with dependencies nothing else needs.",
+		"repository": "https://github.com/PrethamMuthappa/rootbeer"
+	},
+
 	{
 		"name": "Sys-Monitor",
-		"description": "A basic system monitor for Linux. Written in Rust",
+		"description": "A basic system monitor for Linux. Displays CPU, memory, disk, and network usage. Written in Rust",
 		"repository": "PrethamMuthappa/Sys-Monitor"
 	},
 
@@ -22,16 +34,5 @@
 		"name": "Log-IT",
 		"description": "An AI-powered changelog generator built with Java and Spring.",
 		"repository": "PrethamMuthappa/Log-IT"
-	},
-
-	{
-		"name": "User Activity",
-		"description": "A simple user web activity tracker built using Apache Kafka and Spring Boot",
-		"repository": "PrethamMuthappa/user-activity"
-	},
-	{
-		"name": "Spring-Security-JWT",
-		"description": "Implementing secure authentication using Spring Security.",
-		"repository": "PrethamMuthappa/Spring-Security-JWT"
 	}
 ]
