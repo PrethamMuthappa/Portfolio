@@ -1,6 +1,6 @@
 ---
-// Pixel-art meadow footer animation — drifting clouds, swaying flowers and
-// little square critters, tinted with the site's main color (#6161ff)
+// Pixel-art landscape footer — sunlit valley with drifting clouds, birds,
+// swaying grass and flowers, grazing sheep, butterflies and a waddling Tux
 ---
 
 <div class="pixel-meadow" aria-hidden="true">
@@ -27,8 +27,8 @@
     const ctx = canvas.getContext("2d")!;
 
     // ─── Config ──────────────────────────────────────────────────────────────
-    const PX = 4; // css px per art pixel
-    const ROWS = 28; // art height in pixels
+    const PX = 3; // css px per art pixel
+    const ROWS = 40; // art height in pixels
     const FPS = 12;
 
     const hex = (h: string) => {
@@ -37,20 +37,82 @@
     };
 
     const C = {
-      haze: hex("#f5f5ff"),
-      cloud: hex("#e8e8fc"),
-      hillBack: hex("#ececfd"),
-      hillMid: hex("#dcdcfa"),
-      ground: hex("#c9c9f6"),
-      groundDeep: hex("#b7b7f0"),
-      speckle: hex("#a5a5e9"),
-      stem: hex("#9393e0"),
-      eye: hex("#1f1f3a"),
-      shadow: hex("#a0a0e6"),
+      haze: hex("#fbf3e6"),
+      sun: hex("#ffcf70"),
+      sunGlow: hex("#ffe7b0"),
+      cloud: hex("#eef3f7"),
+      cloudShade: hex("#dbe4ec"),
+      bird: hex("#6b7280"),
+      mountain: hex("#bccddd"),
+      mountainShade: hex("#a7bccf"),
+      snow: hex("#ffffff"),
+      hillMid: hex("#c5dfa9"),
+      hillFront: hex("#a6cf8a"),
+      ground: hex("#89bf6d"),
+      groundDeep: hex("#74ad5c"),
+      groundLight: hex("#a3d184"),
+      speckle: hex("#629a4e"),
+      stem: hex("#5f9a4c"),
+      blade: hex("#6fae56"),
+      shadow: hex("#5f9a4c"),
     };
-    const PETALS = ["#ffffff", "#f87171", "#fbbf24", "#6161ff", "#f9a8d4", "#10b981"].map(hex);
-    const CENTER = hex("#fbbf24");
-    const CRITTERS = ["#f87171", "#6161ff", "#fbbf24", "#f472b6"].map(hex);
+    const PETALS = ["#ffffff", "#ffd166", "#ef476f", "#f7a1c4", "#7fb7ff"].map(hex);
+    const CENTER = hex("#ffd166");
+    const WINGS = ["#ffb703", "#ffffff", "#fb8bb5"].map(hex);
+
+    // ─── Sprites ('.' = transparent, bottom row sits on the given y) ──────────
+    const TREE = [
+      "..ggg..",
+      ".ggGgg.",
+      "gggGGgg",
+      "ggggggg",
+      ".gdgdg.",
+      "...t...",
+      "...t...",
+    ];
+    const TREE_PAL = { g: hex("#5f9e4f"), G: hex("#7dbb63"), d: hex("#4c8540"), t: hex("#8a6a4b") };
+
+    const SHEEP_WALK = [
+      ["..wwww...", ".wwwwwwkk", "wwwwwwwkk", "wwwwwwwk.", ".ssssss..", "..k...k.."],
+      ["..wwww...", ".wwwwwwkk", "wwwwwwwkk", "wwwwwwwk.", ".ssssss..", ".k...k..."],
+    ];
+    const SHEEP_GRAZE = ["..wwww...", ".wwwwww..", "wwwwwwwkk", "wwwwwwwkk", ".sssssskk", "..k...k.."];
+    const SHEEP_PAL = { w: hex("#fdfdfd"), s: hex("#e3e3e3"), k: hex("#3b3b3b") };
+
+    const TUX = [
+      [
+        "..kkk..",
+        ".kkkkk.",
+        ".kwkwk.",
+        ".kyyyk.",
+        "kkwwwkk",
+        "kwwwwwk",
+        "kwwwwwk",
+        ".kwwwk.",
+        ".yy..y.",
+      ],
+      [
+        "..kkk..",
+        ".kkkkk.",
+        ".kwkwk.",
+        ".kyyyk.",
+        "kkwwwkk",
+        "kwwwwwk",
+        "kwwwwwk",
+        ".kwwwk.",
+        ".y..yy.",
+      ],
+    ];
+    const TUX_PAL = { k: hex("#1f2328"), w: hex("#ffffff"), y: hex("#f4b400") };
+
+    const BIRD = [
+      ["k...k", ".k.k."],
+      [".k.k.", "k...k"],
+    ];
+    const BUTTERFLY = [
+      ["c.c", "ckc"],
+      [".c.", ".k."],
+    ];
 
     // ─── Noise helpers ───────────────────────────────────────────────────────
     const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => v / 16);
@@ -73,16 +135,31 @@
     };
 
     // ─── Scene state ─────────────────────────────────────────────────────────
-    type Flower = { x: number; y: number; stem: number; color: number; dot: boolean; phase: number };
-    type Critter = { x: number; y: number; dir: number; speed: number; color: number; phase: number };
+    type Flower = { x: number; y: number; stem: number; color: number; dot: boolean };
+    type Walker = { x: number; y: number; dir: number; speed: number };
 
     let cols = 0;
     let base = new Uint32Array(0);
     let groundTop: number[] = [];
     let flowers: Flower[] = [];
-    let critters: Critter[] = [];
+    let sheep: Walker[] = [];
+    let tux: Walker;
     let image: ImageData;
     let buf: Uint32Array;
+
+    const put = (x: number, y: number, c: number) => {
+      if (x >= 0 && x < cols && y >= 0 && y < ROWS) buf[y * cols + x] = c;
+    };
+
+    function sprite(rows: string[], x: number, y: number, pal: Record<string, number>, flip = false) {
+      const top = y - rows.length + 1;
+      rows.forEach((row, dy) => {
+        for (let dx = 0; dx < row.length; dx++) {
+          const ch = row[flip ? row.length - 1 - dx : dx];
+          if (ch !== ".") put(x + dx, top + dy, pal[ch]);
+        }
+      });
+    }
 
     function build() {
       cols = Math.ceil(canvas!.parentElement!.clientWidth / PX);
@@ -93,58 +170,72 @@
 
       image = ctx.createImageData(cols, ROWS);
       buf = new Uint32Array(image.data.buffer);
-      base = new Uint32Array(cols * ROWS);
       groundTop = [];
+      const midTop: number[] = [];
+
+      const sunX = Math.round(cols * 0.72);
+      const sunY = 13;
 
       for (let x = 0; x < cols; x++) {
-        const back = 7 + noise1(x * 0.05) * 6;
-        const mid = 12 + noise1(x * 0.09 + 50) * 3;
-        const ground = Math.round(16 + noise1(x * 0.15 + 100) * 1.5);
+        const ridge = 1 - Math.abs(noise1(x * 0.035 + 7) * 2 - 1);
+        const mountain = 20 - ridge * 12 - noise1(x * 0.18) * 2;
+        const mid = 17 + noise1(x * 0.05 + 40) * 5;
+        const front = 22 + noise1(x * 0.07 + 20) * 4;
+        const ground = Math.round(29 + noise1(x * 0.12 + 100) * 2);
         groundTop.push(ground);
+        midTop.push(Math.ceil(mid));
 
         for (let y = 0; y < ROWS; y++) {
-          const d = bayer(x, y) * 2 - 1;
+          const b = bayer(x, y);
+          const d = b * 2 - 1;
+          const sun = Math.hypot(x - sunX, (y - sunY) * 1.1);
           let c = 0;
           if (y >= ground) {
             const depth = (y - ground) / (ROWS - ground);
-            c = depth > bayer(x, y) + 0.35 ? C.groundDeep : C.ground;
-            if (hash(x * 13.1 + y * 7.7) < 0.06) c = C.speckle;
-          } else if (y + d >= mid) c = C.hillMid;
-          else if (y + d >= back) c = C.hillBack;
-          else if (y / back > bayer(x, y) + 0.6) c = C.haze;
-          base[y * cols + x] = c;
+            c = depth > b + 0.3 ? C.groundDeep : C.ground;
+            const r = hash(x * 13.1 + y * 7.7);
+            if (r < 0.05) c = C.speckle;
+            else if (r > 0.96) c = C.groundLight;
+          } else if (y + d >= front) c = C.hillFront;
+          else if (y + d >= mid) c = C.hillMid;
+          else if (y + d * 0.5 >= mountain) {
+            c = (y - mountain) / 8 > b + 0.25 ? C.mountainShade : C.mountain;
+            if (mountain < 11 && y - mountain < 1.5 + b) c = C.snow;
+          } else if (sun < 5) c = C.sun;
+          else if (sun < 8 && b < 0.5) c = C.sunGlow;
+          else if (y / mountain > b + 0.7) c = C.haze;
+          buf[y * cols + x] = c;
         }
       }
 
+      // a few trees standing on the middle hills
+      const trees = Math.max(2, Math.floor(cols / 70));
+      for (let i = 0; i < trees; i++) {
+        const x = Math.floor(((i + 0.2 + hash(i * 4.1) * 0.6) / trees) * cols);
+        sprite(TREE, x - 3, midTop[x] + 1, TREE_PAL);
+      }
+      base = buf.slice();
+
       flowers = [];
-      const count = Math.floor(cols * 0.35);
+      const count = Math.floor(cols * 0.3);
       for (let i = 0; i < count; i++) {
         const x = Math.floor(hash(i * 3.3) * cols);
-        const y = groundTop[x] + 2 + Math.floor(hash(i * 5.7) * (ROWS - groundTop[x] - 3));
         flowers.push({
           x,
-          y,
+          y: groundTop[x] + 2 + Math.floor(hash(i * 5.7) * (ROWS - groundTop[x] - 3)),
           stem: 1 + Math.floor(hash(i * 9.1) * 3),
           color: PETALS[Math.floor(hash(i * 2.9) * PETALS.length)],
-          dot: hash(i * 4.4) < 0.4,
-          phase: hash(i * 6.2) * Math.PI * 2,
+          dot: hash(i * 4.4) < 0.35,
         });
       }
       flowers.sort((a, b) => a.y - b.y);
 
-      critters = CRITTERS.map((color, i) => ({
-        x: ((i + 0.5) / CRITTERS.length) * cols,
-        y: ROWS - 2 - (i % 2) * 3,
-        dir: i % 2 ? -1 : 1,
-        speed: 0.25 + hash(i * 8.8) * 0.3,
-        color,
-        phase: i * 1.7,
-      }));
+      sheep = [
+        { x: cols * 0.18, y: ROWS - 5, dir: 1, speed: 0.12 },
+        { x: cols * 0.55, y: ROWS - 2, dir: -1, speed: 0.1 },
+      ];
+      tux = { x: cols * 0.85, y: ROWS - 3, dir: -1, speed: 0.3 };
     }
-
-    const put = (x: number, y: number, c: number) => {
-      if (x >= 0 && x < cols && y >= 0 && y < ROWS) buf[y * cols + x] = c;
-    };
 
     // ─── Draw ────────────────────────────────────────────────────────────────
     let frame = 0;
@@ -152,26 +243,44 @@
     function render() {
       const t = frame / FPS;
       buf.set(base);
+      const wind = (x: number) => Math.sin(t * 1.8 - x * 0.12);
 
-      // drifting clouds
-      for (let y = 0; y < 9; y++) {
+      // drifting clouds with shaded undersides
+      const cloud = (x: number, y: number) => noise2((x + t * 1.2) * 0.06, y * 0.28) - Math.abs(y - 5) * 0.06;
+      for (let y = 0; y < 12; y++) {
         for (let x = 0; x < cols; x++) {
           const i = y * cols + x;
-          if (buf[i] !== 0 && buf[i] !== C.haze) continue;
-          const n = noise2((x + t * 1.2) * 0.07, y * 0.3) - y * 0.035;
-          if (n > 0.55 + bayer(x, y) * 0.25) buf[i] = C.cloud;
+          const px = buf[i];
+          if (px !== 0 && px !== C.haze && px !== C.sun && px !== C.sunGlow) continue;
+          const th = 0.6 + bayer(x, y) * 0.15;
+          if (cloud(x, y) > th) buf[i] = cloud(x, y + 1) > th ? C.cloud : C.cloudShade;
         }
       }
 
-      // flowers
+      // birds gliding across the sky
+      for (let i = 0; i < 2; i++) {
+        const x = Math.round(((i * 0.5 * cols + t * (3 + i)) % (cols + 20)) - 10);
+        const y = 5 + i * 4 + Math.round(Math.sin(t * 0.8 + i * 2));
+        sprite(BIRD[(Math.floor(frame / 3) + i) % 2], x, y, { k: C.bird });
+      }
+
+      // grass blades along the meadow edge
+      for (let x = 0; x < cols; x++) {
+        const r = hash(x * 2.3);
+        if (r > 0.55) continue;
+        const g = groundTop[x];
+        put(x, g - 1, C.blade);
+        if (r < 0.2) put(x + (wind(x) > 0.5 ? 1 : 0), g - 2, C.blade);
+      }
+
+      // flowers swaying in the wind
       for (const f of flowers) {
         for (let k = 0; k < f.stem; k++) put(f.x, f.y - k, C.stem);
-        const s = Math.sin(t * 1.6 + f.phase);
-        const hx = f.x + (f.stem > 1 ? (s > 0.6 ? 1 : s < -0.6 ? -1 : 0) : 0);
+        const w = wind(f.x);
+        const hx = f.x + (f.stem > 1 ? (w > 0.55 ? 1 : w < -0.75 ? -1 : 0) : 0);
         const hy = f.y - f.stem;
-        if (f.dot) {
-          put(hx, hy, f.color);
-        } else {
+        if (f.dot) put(hx, hy, f.color);
+        else {
           put(hx - 1, hy, f.color);
           put(hx + 1, hy, f.color);
           put(hx, hy - 1, f.color);
@@ -180,26 +289,35 @@
         }
       }
 
-      // critters
-      critters.forEach((c, i) => {
-        const moving = noise1(t * 0.4 + i * 10) > 0.35;
-        if (moving) c.x += c.dir * c.speed;
-        if (c.x > cols + 6) c.x = -6;
-        if (c.x < -6) c.x = cols + 6;
+      const wrap = (w: Walker) => {
+        if (w.x > cols + 10) w.x = -10;
+        if (w.x < -10) w.x = cols + 10;
+      };
 
-        const hop = moving ? Math.round(Math.abs(Math.sin(t * 7 + c.phase)) * 1.5) : 0;
-        const x0 = Math.round(c.x);
-        const top = c.y - 4 - hop;
+      // sheep wander and stop to graze
+      sheep.forEach((s, i) => {
+        const walking = noise1(t * 0.25 + i * 7) > 0.5;
+        if (walking) s.x += s.dir * s.speed;
+        wrap(s);
+        const x = Math.round(s.x);
+        for (let dx = 1; dx < 8; dx++) put(x + dx, s.y + 1, C.shadow);
+        const rows = walking ? SHEEP_WALK[Math.floor(frame / 3) % 2] : SHEEP_GRAZE;
+        sprite(rows, x, s.y, SHEEP_PAL, s.dir < 0);
+      });
 
-        for (let dx = 0; dx < 5; dx++) put(x0 + dx, c.y + 1, C.shadow);
-        for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) put(x0 + dx, top + dy, c.color);
+      // Tux waddling through the meadow
+      tux.x += tux.dir * tux.speed;
+      wrap(tux);
+      const step = Math.floor(frame / 3) % 2;
+      const tx = Math.round(tux.x);
+      for (let dx = 1; dx < 6; dx++) put(tx + dx, tux.y + 1, C.shadow);
+      sprite(TUX[step], tx, tux.y - step, TUX_PAL);
 
-        const blink = (frame + i * 37) % 70 < 2;
-        if (!blink) {
-          const s = c.dir > 0 ? 1 : 0;
-          put(x0 + 1 + s, top + 1, C.eye);
-          put(x0 + 3 + s, top + 1, C.eye);
-        }
+      // butterflies fluttering above the flowers
+      WINGS.forEach((color, i) => {
+        const x = Math.round(((i * cols) / 3 + t * 2 + Math.sin(t * 0.9 + i) * 12) % (cols + 6)) - 3;
+        const y = 27 + Math.round(Math.sin(t * 1.3 + i * 2) * 3 + Math.sin(t * 3.1 + i));
+        sprite(BUTTERFLY[(frame + i) % 2], x, y, { c: color, k: TUX_PAL.k });
       });
 
       ctx.putImageData(image, 0, 0);
