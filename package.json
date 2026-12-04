@@ -33,6 +33,9 @@
 		"typescript": "^7.0.2"
 	},
 	"overrides": {
-		"path-to-regexp": "6.3.0"
+		"path-to-regexp": "6.3.0",
+		"@mapbox/node-pre-gyp": {
+			"tar": "8.0.2"
+		}
 	}
 }
